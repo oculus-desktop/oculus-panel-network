@@ -32,7 +32,7 @@ public class Network.Indicator : Wingpanel.Indicator {
         GLib.Intl.bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
 
         unowned var icon_theme = Gtk.IconTheme.get_for_display (Gdk.Display.get_default ());
-        icon_theme.add_resource_path ("/io/elementary/wingpanel/network");
+        icon_theme.add_resource_path ("/com/oculusdesktop/wingpanel/network");
 
         Object (code_name: Wingpanel.Indicator.NETWORK,
                 is_in_session: is_in_session,
@@ -114,7 +114,7 @@ public class Network.Indicator : Wingpanel.Indicator {
 
             if (network_monitor.get_connectivity () == NetworkConnectivity.PORTAL) {
                 try {
-                    var appinfo = new DesktopAppInfo ("io.elementary.capnet-assist.desktop");
+                    var appinfo = new DesktopAppInfo ("com.oculusdesktop.capnet-assist.desktop");
                     appinfo.launch (null, null);
                 } catch (Error e) {
                     warning (e.message);
