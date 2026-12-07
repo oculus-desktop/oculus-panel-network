@@ -8,6 +8,7 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
 
     public GLib.List<WidgetNMInterface>? network_interface { get; private owned set; }
     public SimpleActionGroup action_group { get; private set; }
+    public TailscaleClient tailscale { get; private set; }
 
     public bool secure { private set; get; default = false; }
     public string? extra_info { private set; get; default = null; }
@@ -99,6 +100,11 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
 
         append (toggle_revealer);
         append (vpn_box);
+
+        tailscale = new TailscaleClient ();
+        var tailscale_section = new TailscaleSection (tailscale);
+        tailscale_section.settings_requested.connect (show_settings);
+        append (tailscale_section);
         append (wifi_box);
 
         if (is_in_session) {

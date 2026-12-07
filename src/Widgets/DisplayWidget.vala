@@ -5,6 +5,7 @@
 
 public class Network.Widgets.DisplayWidget : Gtk.Box {
     private Gtk.Image image;
+    private Gtk.Image tailscale_image;
     private Gtk.Label extra_info_label;
     private Gtk.Revealer extra_info_revealer;
 
@@ -29,8 +30,22 @@ public class Network.Widgets.DisplayWidget : Gtk.Box {
             transition_type = SLIDE_LEFT
         };
 
+        // Shown while all traffic goes through a Tailscale exit node (dimmed while it is paused)
+        tailscale_image = new Gtk.Image.from_icon_name ("network-vpn-symbolic") {
+            pixel_size = 16,
+            margin_start = 2,
+            visible = false
+        };
+
         append (image);
+        append (tailscale_image);
         append (extra_info_revealer);
+    }
+
+    public void update_tailscale (bool exit_node_active, bool paused) {
+        tailscale_image.visible = exit_node_active || paused;
+        tailscale_image.opacity = paused ? 0.5 : 1.0;
+        tailscale_image.tooltip_text = paused ? _("Tailscale exit node paused") : _("Using a Tailscale exit node");
     }
 
     public void update_state (Network.State state, bool secure, string? extra_info = null) {

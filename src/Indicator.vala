@@ -54,6 +54,7 @@ public class Network.Indicator : Wingpanel.Indicator {
         popover_widget.notify["secure"].connect (on_state_changed);
         popover_widget.notify["extra-info"].connect (on_state_changed);
         popover_widget.settings_shown.connect (() => { close (); });
+        popover_widget.tailscale.changed.connect (update_tailscale);
 
         if (is_in_session) {
             var gesture_click = new Gtk.GestureClick () {
@@ -93,6 +94,11 @@ public class Network.Indicator : Wingpanel.Indicator {
 
     public override Gtk.Widget? get_widget () {
         return popover_widget;
+    }
+
+    private void update_tailscale () {
+        var client = popover_widget.tailscale;
+        display_widget.update_tailscale (client.connected && client.exit_node != "", client.exit_node_paused);
     }
 
     void on_state_changed () {
