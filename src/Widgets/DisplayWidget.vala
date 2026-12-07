@@ -31,7 +31,7 @@ public class Network.Widgets.DisplayWidget : Gtk.Box {
         };
 
         // Shown while all traffic goes through a Tailscale exit node (dimmed while it is paused)
-        tailscale_image = new Gtk.Image.from_icon_name ("network-vpn-symbolic") {
+        tailscale_image = new Gtk.Image.from_icon_name ("com.oculusdesktop.tailscale-exit-node-symbolic") {
             pixel_size = 16,
             margin_start = 2,
             visible = false
@@ -44,7 +44,8 @@ public class Network.Widgets.DisplayWidget : Gtk.Box {
 
     public void update_tailscale (bool exit_node_active, bool paused) {
         tailscale_image.visible = exit_node_active || paused;
-        tailscale_image.opacity = paused ? 0.5 : 1.0;
+        tailscale_image.icon_name = paused ? "com.oculusdesktop.tailscale-paused-symbolic"
+            : "com.oculusdesktop.tailscale-exit-node-symbolic";
         tailscale_image.tooltip_text = paused ? _("Tailscale exit node paused") : _("Using a Tailscale exit node");
     }
 

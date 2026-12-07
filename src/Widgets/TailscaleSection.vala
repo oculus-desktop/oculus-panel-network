@@ -8,6 +8,7 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
     public TailscaleClient client { get; construct; }
     public signal void settings_requested ();
 
+    private Gtk.Image image;
     private Gtk.Switch toggle;
     private Gtk.Label status_label;
     private Gtk.Revealer exit_revealer;
@@ -20,7 +21,7 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
     }
 
     construct {
-        var image = new Gtk.Image.from_icon_name ("network-vpn-symbolic") {
+        image = new Gtk.Image.from_icon_name ("com.oculusdesktop.tailscale-symbolic") {
             pixel_size = 24
         };
 
@@ -132,6 +133,16 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
             default:
                 status_label.label = _("Off");
                 break;
+        }
+
+        if (client.exit_node_paused) {
+            image.icon_name = "com.oculusdesktop.tailscale-paused-symbolic";
+        } else if (client.connected && client.exit_node != "") {
+            image.icon_name = "com.oculusdesktop.tailscale-exit-node-symbolic";
+        } else if (client.state == "Running" || client.state == "Starting") {
+            image.icon_name = "com.oculusdesktop.tailscale-symbolic";
+        } else {
+            image.icon_name = "com.oculusdesktop.tailscale-disconnected-symbolic";
         }
 
         // Exit nodes: "None" plus every peer that offers to be one
