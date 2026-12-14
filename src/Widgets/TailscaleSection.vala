@@ -135,6 +135,11 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
                 break;
         }
 
+        toggle.sensitive = !client.managed;
+        if (client.managed) {
+            status_label.label = _("%s, managed by your parent").printf (status_label.label);
+        }
+
         if (client.exit_node_paused) {
             image.icon_name = "com.oculusdesktop.tailscale-paused-symbolic";
         } else if (client.connected && client.exit_node != "") {
@@ -176,6 +181,7 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
         exit_dropdown.model = model;
         exit_dropdown.selected = selected;
         exit_revealer.reveal_child = client.connected && exit_addresses.length > 1;
+        exit_dropdown.sensitive = !client.managed;
 
         updating = false;
     }

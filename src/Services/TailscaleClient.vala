@@ -10,6 +10,8 @@ public class Network.TailscaleClient : Object {
     public string state { get; private set; default = "Disabled"; }
     public string exit_node { get; private set; default = ""; }
     public bool exit_node_paused { get; private set; default = false; }
+    /* A parent manages this computer: Tailscale can't be changed from this account */
+    public bool managed { get; private set; default = false; }
     public string peers { get; private set; default = "[]"; }
 
     /* Tailscale has been turned on, so the panel has something to show */
@@ -54,6 +56,9 @@ public class Network.TailscaleClient : Object {
 
         var paused = proxy != null ? proxy.get_cached_property ("ExitNodePaused") : null;
         exit_node_paused = paused != null && paused.get_boolean ();
+
+        var parent = proxy != null ? proxy.get_cached_property ("Managed") : null;
+        managed = parent != null && parent.get_boolean ();
 
         changed ();
     }
