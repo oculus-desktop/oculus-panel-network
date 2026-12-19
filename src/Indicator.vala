@@ -41,7 +41,7 @@ public class Network.Indicator : Wingpanel.Indicator {
         display_widget = new Widgets.DisplayWidget ();
 
         var provider = new Gtk.CssProvider ();
-        provider.load_from_resource ("io/elementary/wingpanel/network/Indicator.css");
+        provider.load_from_resource ("/com/oculusdesktop/wingpanel/network/Indicator.css");
 
         Gtk.StyleContext.add_provider_for_display (
             Gdk.Display.get_default (),
