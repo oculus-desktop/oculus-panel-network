@@ -227,13 +227,19 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
             if (widget_interface.device == device) {
                 network_interface.remove (widget_interface);
 
+                // Wired and modem interfaces are tiles in other_box, the others are sections of a box
                 unowned var parent = widget_interface.get_parent ();
                 if (parent is Gtk.FlowBoxChild) {
-                    parent.destroy ();
+                    other_box.remove (parent);
+                } else if (parent is Gtk.Box) {
+                    ((Gtk.Box) parent).remove (widget_interface);
                 }
 
-                widget_interface.sep.destroy ();
-                widget_interface.destroy ();
+                unowned var sep_box = widget_interface.sep.get_parent () as Gtk.Box;
+                if (sep_box != null) {
+                    sep_box.remove (widget_interface.sep);
+                }
+
                 break;
             }
         }
