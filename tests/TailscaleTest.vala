@@ -65,7 +65,7 @@ private delegate bool Condition ();
 private void wait_for (Condition condition) {
     var deadline = get_monotonic_time () + 5 * TimeSpan.SECOND;
     while (!condition ()) {
-        assert (get_monotonic_time () < deadline);
+        assert_true (get_monotonic_time () < deadline);
         if (!MainContext.default ().iteration (false)) {
             Thread.usleep (1000);
         }
@@ -112,31 +112,33 @@ private void test_off_and_on () {
     var image = find<Gtk.Image> (section);
     wait_for (() => client.state == "Stopped");
 
-    assert (client.available && !client.connected);
-    assert (section.visible);
-    assert (!toggle.active && toggle.sensitive);
-    assert (has_label (section, "Off"));
-    assert (image.icon_name == "com.oculusdesktop.tailscale-disconnected-symbolic");
+    assert_true (client.available);
+    assert_false (client.connected);
+    assert_true (section.visible);
+    assert_false (toggle.active);
+    assert_true (toggle.sensitive);
+    assert_true (has_label (section, "Off"));
+    assert_cmpstr (image.icon_name, CompareOperator.EQ, "com.oculusdesktop.tailscale-disconnected-symbolic");
 
     toggle.active = true;
     wait_for (() => fake.calls ().length == 1);
-    assert (fake.calls ()[0] == "Up");
+    assert_cmpstr (fake.calls ()[0], CompareOperator.EQ, "Up");
 
     fake.state = "Starting";
     wait_for (() => client.state == "Starting");
-    assert (has_label (section, "Connecting…"));
-    assert (image.icon_name == "com.oculusdesktop.tailscale-symbolic");
+    assert_true (has_label (section, "Connecting…"));
+    assert_cmpstr (image.icon_name, CompareOperator.EQ, "com.oculusdesktop.tailscale-symbolic");
 
     fake.state = "Running";
     wait_for (() => client.connected);
-    assert (has_label (section, "Connected"));
-    assert (toggle.active);
+    assert_true (has_label (section, "Connected"));
+    assert_true (toggle.active);
     /* Following the service must not call back into it */
-    assert (fake.calls ().length == 1);
+    assert_cmpint ((int) fake.calls ().length, CompareOperator.EQ, 1);
 
     toggle.active = false;
     wait_for (() => fake.calls ().length == 2);
-    assert (fake.calls ()[1] == "Down");
+    assert_cmpstr (fake.calls ()[1], CompareOperator.EQ, "Down");
 }
 
 private void test_exit_nodes () {
@@ -149,29 +151,29 @@ private void test_exit_nodes () {
     wait_for (() => client.peers == PEERS);
 
     var model = (Gtk.StringList) dropdown.model;
-    assert (model.get_n_items () == 3);
-    assert (model.get_string (0) == "None");
-    assert (model.get_string (1) == "server");
-    assert (model.get_string (2) == "attic (offline)");
-    assert (dropdown.selected == 0);
-    assert (revealer.reveal_child);
+    assert_cmpint ((int) model.get_n_items (), CompareOperator.EQ, 3);
+    assert_cmpstr (model.get_string (0), CompareOperator.EQ, "None");
+    assert_cmpstr (model.get_string (1), CompareOperator.EQ, "server");
+    assert_cmpstr (model.get_string (2), CompareOperator.EQ, "attic (offline)");
+    assert_cmpint ((int) dropdown.selected, CompareOperator.EQ, 0);
+    assert_true (revealer.reveal_child);
 
     var before = fake.calls ().length;
     dropdown.selected = 2;
     wait_for (() => fake.calls ().length == before + 1);
-    assert (fake.calls ()[before] == "SetExitNode 100.0.0.3");
+    assert_cmpstr (fake.calls ()[before], CompareOperator.EQ, "SetExitNode 100.0.0.3");
 
     fake.exit_node = "100.0.0.2";
     wait_for (() => client.exit_node == "100.0.0.2");
-    assert (dropdown.selected == 1);
-    assert (has_label (section, "Connected, using an exit node"));
-    assert (image.icon_name == "com.oculusdesktop.tailscale-exit-node-symbolic");
+    assert_cmpint ((int) dropdown.selected, CompareOperator.EQ, 1);
+    assert_true (has_label (section, "Connected, using an exit node"));
+    assert_cmpstr (image.icon_name, CompareOperator.EQ, "com.oculusdesktop.tailscale-exit-node-symbolic");
 
     fake.exit_node = "";
     fake.exit_node_paused = true;
     wait_for (() => client.exit_node_paused);
-    assert (has_label (section, "Connected, exit node paused"));
-    assert (image.icon_name == "com.oculusdesktop.tailscale-paused-symbolic");
+    assert_true (has_label (section, "Connected, exit node paused"));
+    assert_cmpstr (image.icon_name, CompareOperator.EQ, "com.oculusdesktop.tailscale-paused-symbolic");
     fake.exit_node_paused = false;
     wait_for (() => !client.exit_node_paused);
 }
@@ -180,20 +182,20 @@ private void test_sign_in_goes_to_settings () {
     var toggle = find<Gtk.Switch> (section);
     fake.state = "NeedsLogin";
     wait_for (() => client.state == "NeedsLogin");
-    assert (has_label (section, "Sign in required"));
+    assert_true (has_label (section, "Sign in required"));
 
     int requested = 0;
     var handler = section.settings_requested.connect (() => requested++);
     var before = fake.calls ().length;
     toggle.active = true;
-    assert (requested == 1);
-    assert (!toggle.active);
+    assert_cmpint ((int) requested, CompareOperator.EQ, 1);
+    assert_false (toggle.active);
 
     /* Give a wrong call the chance to arrive. Signing in is never attempted from the panel, and the switch going back
      * off is not a disconnect. */
     var until = get_monotonic_time () + 200 * TimeSpan.MILLISECOND;
     wait_for (() => get_monotonic_time () > until);
-    assert (fake.calls ().length == before);
+    assert_cmpint ((int) fake.calls ().length, CompareOperator.EQ, before);
     section.disconnect (handler);
 }
 
@@ -201,45 +203,83 @@ private void test_managed_and_disabled () {
     fake.state = "Running";
     fake.managed = true;
     wait_for (() => client.managed && client.connected);
-    assert (!find<Gtk.Switch> (section).sensitive);
-    assert (!find<Gtk.DropDown> (section).sensitive);
-    assert (has_label (section, "Connected, managed by your parent"));
+    assert_false (find<Gtk.Switch> (section).sensitive);
+    assert_false (find<Gtk.DropDown> (section).sensitive);
+    assert_true (has_label (section, "Connected, managed by your parent"));
 
     fake.state = "Disabled";
     wait_for (() => client.state == "Disabled");
-    assert (!client.available);
-    assert (!section.visible);
+    assert_false (client.available);
+    assert_false (section.visible);
 }
 
-int main (string[] args) {
-    Test.init (ref args);
-    Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
-    if (!Gtk.init_check ()) {
-        return 77;
-    }
+private DBusConnection connection;
+private uint object_id;
+private uint name_id;
 
-    DBusConnection connection;
+/* A service that has just been started, and a section that has just found it */
+private void set_up (void* fixture) {
     fake = new FakeTailscale ();
     try {
-        connection = Bus.get_sync (BusType.SESSION);
-        connection.register_object ("/com/oculusdesktop/Tailscale1", fake);
-        connection.call_sync ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
-            new Variant ("(su)", "com.oculusdesktop.tailscale", 0), null, DBusCallFlags.NONE, -1);
-    } catch (Error e) {
+        object_id = connection.register_object ("/com/oculusdesktop/Tailscale1", fake);
+    } catch (IOError e) {
         error (e.message);
     }
+    name_id = Bus.own_name_on_connection (connection, "com.oculusdesktop.tailscale", BusNameOwnerFlags.NONE);
     fake.attach (connection);
 
     client = new Network.TailscaleClient ();
     section = new Network.Widgets.TailscaleSection (client);
-    assert (!section.visible);
+    assert_false (section.visible);
+}
 
-    Test.add_func ("/tailscale/off-and-on", test_off_and_on);
-    Test.add_func ("/tailscale/exit-nodes", test_exit_nodes);
-    Test.add_func ("/tailscale/sign-in", test_sign_in_goes_to_settings);
-    Test.add_func ("/tailscale/managed-and-disabled", test_managed_and_disabled);
+private void tear_down (void* fixture) {
+    /* Also called for a case that a filtered run leaves out, which was never set up */
+    if (object_id == 0) {
+        return;
+    }
+    section = null;
+    client = null;
+    Bus.unown_name (name_id);
+    connection.unregister_object (object_id);
+    object_id = 0;
+}
+
+int main (string[] args) {
+    /* A bus of the test's own: up before GTK, and it unsets DISPLAY, so keep that */
+    if (Environment.find_program_in_path ("dbus-daemon") == null) {
+        return 77;
+    }
+    var test_bus = new TestDBus (TestDBusFlags.NONE);
+    var display = Environment.get_variable ("DISPLAY");
+    test_bus.up ();
+    if (display != null) {
+        Environment.set_variable ("DISPLAY", display, true);
+    }
+
+    Test.init (ref args);
+    Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
+    if (!Gtk.init_check ()) {
+        test_bus.stop ();
+        return 77;
+    }
+
+    try {
+        connection = Bus.get_sync (BusType.SESSION);
+    } catch (Error e) {
+        error (e.message);
+    }
+
+    var tailscale_suite = new TestSuite ("tailscale");
+    tailscale_suite.add (new TestCase ("off-and-on", set_up, (fixture) => test_off_and_on (), tear_down));
+    tailscale_suite.add (new TestCase ("exit-nodes", set_up, (fixture) => test_exit_nodes (), tear_down));
+    tailscale_suite.add (new TestCase ("sign-in", set_up, (fixture) => test_sign_in_goes_to_settings (), tear_down));
+    tailscale_suite.add (new TestCase ("managed-and-disabled", set_up,
+                                       (fixture) => test_managed_and_disabled (), tear_down));
+    TestSuite.get_root ().add_suite ((owned) tailscale_suite);
     var status = Test.run ();
     /* The private bus goes away with the test: that must not end it first */
     connection.exit_on_close = false;
-    return status;
+    test_bus.stop ();
+    Process.exit (status);
 }

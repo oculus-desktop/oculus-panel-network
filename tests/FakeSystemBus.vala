@@ -43,7 +43,9 @@ public class FakeSystemBus {
             DBusConnectionFlags.AUTHENTICATION_CLIENT | DBusConnectionFlags.MESSAGE_BUS_CONNECTION);
         connection.exit_on_close = false;
         connection.add_filter (filter);
-        foreach (var name in new string[] { "org.freedesktop.NetworkManager", "org.freedesktop.ModemManager1" }) {
+        /* AccountsService too: with no settings portal, Granite asks it for the person's preferences */
+        foreach (var name in new string[] { "org.freedesktop.NetworkManager", "org.freedesktop.ModemManager1",
+                                            "org.freedesktop.Accounts" }) {
             connection.call_sync ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                 "RequestName", new Variant ("(su)", name, 0), null, DBusCallFlags.NONE, -1);
         }
@@ -325,7 +327,7 @@ public class FakeSystemBus {
             }
         }
         mutex.unlock ();
-        assert (body != null);
+        assert_nonnull (body);
         return body;
     }
 
@@ -360,6 +362,14 @@ public class FakeSystemBus {
 
         mutex.lock ();
         switch (member) {
+            case "FindUserById":
+            case "FindUserByName":
+                result = new Variant ("(o)", "/org/freedesktop/Accounts/User1000");
+                break;
+            /* Only AccountsService is asked for all its properties */
+            case "GetAll":
+                result = new Variant ("(@a{sv})", new VariantBuilder (new VariantType ("a{sv}")).end ());
+                break;
             case "GetManagedObjects":
                 result = managed_objects (object_path);
                 break;

@@ -23,13 +23,13 @@ private class Kernel {
     private int fds[2];
 
     public Kernel () {
-        assert (Posix.socketpair (Posix.AF_UNIX, Posix.SOCK_SEQPACKET, 0, fds) == 0);
+        assert_cmpint ((int) Posix.socketpair (Posix.AF_UNIX, Posix.SOCK_SEQPACKET, 0, fds), CompareOperator.EQ, 0);
         Posix.fcntl (fds[0], Posix.F_SETFL, Posix.O_NONBLOCK);
     }
 
     public void send (uint32 idx, RFKillDeviceType type, uint8 op, bool soft = false, bool hard = false) {
         var event = Event () { idx = idx, type = (uint8) type, op = op, soft = soft ? 1 : 0, hard = hard ? 1 : 0 };
-        assert (Posix.write (fds[0], &event, sizeof (Event)) == sizeof (Event));
+        assert_cmpint ((int) Posix.write (fds[0], &event, sizeof (Event)), CompareOperator.EQ, (int) sizeof (Event));
     }
 
     /* What the manager wrote back, or false when it wrote nothing */
@@ -64,29 +64,32 @@ private void test_initial_state_and_events () {
     kernel.manager.device_deleted.connect (() => deleted++);
     kernel.start ();
 
-    assert (added == 2);
+    assert_cmpint ((int) added, CompareOperator.EQ, 2);
     unowned var first = kernel.manager.get_devices ().nth_data (0);
-    assert (first.device_type == RFKillDeviceType.WLAN);
-    assert (!first.software_lock && !first.hardware_lock);
-    assert (kernel.manager.get_devices ().nth_data (1).software_lock);
+    assert_true (first.device_type == RFKillDeviceType.WLAN);
+    assert_false (first.software_lock);
+    assert_false (first.hardware_lock);
+    assert_true (kernel.manager.get_devices ().nth_data (1).software_lock);
 
     kernel.send (0, WLAN, CHANGE, true, true);
     kernel.dispatch ();
-    assert (changed == 1);
+    assert_cmpint ((int) changed, CompareOperator.EQ, 1);
     var device = kernel.manager.get_devices ().nth_data (0);
-    assert (device.software_lock && device.hardware_lock);
+    assert_true (device.software_lock);
+    assert_true (device.hardware_lock);
 
     /* Events for devices that were never announced are ignored */
     kernel.send (9, WLAN, CHANGE, true);
     kernel.send (9, WLAN, DELETE);
     kernel.dispatch ();
-    assert (changed == 1 && deleted == 0);
+    assert_cmpint ((int) changed, CompareOperator.EQ, 1);
+    assert_cmpint ((int) deleted, CompareOperator.EQ, 0);
 
     kernel.send (0, WLAN, DELETE);
     kernel.dispatch ();
-    assert (deleted == 1);
-    assert (kernel.manager.get_devices ().length () == 1);
-    assert (kernel.manager.get_devices ().nth_data (0).device_type == RFKillDeviceType.BLUETOOTH);
+    assert_cmpint ((int) deleted, CompareOperator.EQ, 1);
+    assert_cmpint ((int) kernel.manager.get_devices ().length (), CompareOperator.EQ, 1);
+    assert_true (kernel.manager.get_devices ().nth_data (0).device_type == RFKillDeviceType.BLUETOOTH);
 }
 
 private void test_airplane_mode_reading () {
@@ -95,18 +98,18 @@ private void test_airplane_mode_reading () {
     kernel.send (1, WMAN, ADD);
     kernel.send (2, BLUETOOTH, ADD);
     kernel.start ();
-    assert (!kernel.manager.airplane_mode);
+    assert_false (kernel.manager.airplane_mode);
 
     /* Bluetooth staying on doesn't keep airplane mode off */
     kernel.send (1, WMAN, CHANGE, true);
     kernel.dispatch ();
-    assert (kernel.manager.airplane_mode);
+    assert_true (kernel.manager.airplane_mode);
 
     /* Every radio switched off by a hardware key counts too */
     kernel.send (0, WLAN, CHANGE, false, true);
     kernel.send (1, WMAN, CHANGE, false, true);
     kernel.dispatch ();
-    assert (kernel.manager.airplane_mode);
+    assert_true (kernel.manager.airplane_mode);
 }
 
 private void test_airplane_mode_writing () {
@@ -119,20 +122,24 @@ private void test_airplane_mode_writing () {
     kernel.manager.airplane_mode = true;
     RFKillDeviceType[] radios = { WLAN, UWB, WIMAX, WMAN };
     foreach (var type in radios) {
-        assert (kernel.receive (out event));
-        assert (event.type == type && event.op == CHANGE_ALL && event.soft == 1);
+        assert_true (kernel.receive (out event));
+        assert_true (event.type == type);
+        assert_true (event.op == CHANGE_ALL);
+        assert_cmpint ((int) event.soft, CompareOperator.EQ, 1);
     }
-    assert (!kernel.receive (out event));
+    assert_false (kernel.receive (out event));
 
     /* Leaving airplane mode also unlocks a Bluetooth adapter the hardware key took down */
     kernel.manager.airplane_mode = false;
     foreach (var type in radios) {
-        assert (kernel.receive (out event));
-        assert (event.type == type && event.soft == 0);
+        assert_true (kernel.receive (out event));
+        assert_true (event.type == type);
+        assert_cmpint ((int) event.soft, CompareOperator.EQ, 0);
     }
-    assert (kernel.receive (out event));
-    assert (event.type == RFKillDeviceType.BLUETOOTH && event.soft == 0);
-    assert (!kernel.receive (out event));
+    assert_true (kernel.receive (out event));
+    assert_true (event.type == RFKillDeviceType.BLUETOOTH);
+    assert_cmpint ((int) event.soft, CompareOperator.EQ, 0);
+    assert_false (kernel.receive (out event));
 }
 
 private void test_single_device_lock () {
@@ -143,8 +150,10 @@ private void test_single_device_lock () {
     kernel.manager.get_devices ().nth_data (0).software_lock = true;
 
     Event event;
-    assert (kernel.receive (out event));
-    assert (event.idx == 7 && event.op == CHANGE && event.soft == 1);
+    assert_true (kernel.receive (out event));
+    assert_cmpint ((int) event.idx, CompareOperator.EQ, 7);
+    assert_true (event.op == CHANGE);
+    assert_cmpint ((int) event.soft, CompareOperator.EQ, 1);
 }
 
 int main (string[] args) {
