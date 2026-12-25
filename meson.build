@@ -41,9 +41,8 @@ gresource = gnome.compile_resources(
 
 polkit_dep = dependency ('polkit-gobject-1')
 
-shared_module(
-    meson.project_name(),
-    config_file,
+# Also built into the tests
+plugin_sources = files(
     'src/Indicator.vala',
     'src/rfkill.vala',
     'src/Utils.vala',
@@ -59,8 +58,8 @@ shared_module(
     'src/Widgets/WidgetNMInterface.vala',
     'src/Widgets/WifiInterface.vala',
     'src/Widgets/WifiMenuItem.vala',
-    gresource,
-    dependencies: [
+)
+plugin_deps = [
         dependency('gio-2.0', version: '>=2.74'),
         dependency('glib-2.0'),
         dependency('gobject-2.0'),
@@ -72,7 +71,14 @@ shared_module(
         polkit_dep,
         meson.get_compiler('vala').find_library('posix'),
         wingpanel_dep
-    ],
+]
+
+shared_module(
+    meson.project_name(),
+    config_file,
+    plugin_sources,
+    gresource,
+    dependencies: plugin_deps,
     install: true,
     install_dir : wingpanel_indicatorsdir
 )

@@ -74,6 +74,12 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
                 }
             }
         });
+        // The action may start out on, which is no change of state
+        action_group.action_added.connect ((action_name) => {
+            if (action_name == "airplane-mode") {
+                action_group.action_state_changed (action_name, action_group.get_action_state (action_name));
+            }
+        });
 
         insert_action_group ("network", action_group);
 
@@ -133,15 +139,17 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
         toggle_revealer.reveal_child = other_box.get_child_at_index (0) != null;
         update_vpn_connection ();
 
-        hidden_item.clicked.connect (() => {
-            bool found = false;
-            foreach (unowned var iface in network_interface) {
-                if (iface is WifiInterface && ((WifiInterface) iface).hidden_sensitivity && !found) {
-                    ((WifiInterface) iface).connect_to_hidden ();
-                    found = true;
+        if (hidden_item != null) {
+            hidden_item.clicked.connect (() => {
+                bool found = false;
+                foreach (unowned var iface in network_interface) {
+                    if (iface is WifiInterface && ((WifiInterface) iface).hidden_sensitivity && !found) {
+                        ((WifiInterface) iface).connect_to_hidden ();
+                        found = true;
+                    }
                 }
-            }
-        });
+            });
+        }
 
         /* Monitor network manager */
         nm_client.device_added.connect (device_added_cb);
@@ -168,9 +176,16 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
 
         if (widget_interface is Network.WifiInterface) {
             container_box = wifi_box;
-            hidden_item.visible = true;
+            // Only a session offers hidden networks: the login screen has no such entry
+            if (hidden_item != null) {
+                hidden_item.visible = true;
+            }
 
             ((Network.WifiInterface) widget_interface).notify["hidden-sensitivity"].connect (() => {
+                if (hidden_item == null) {
+                    return;
+                }
+
                 bool hidden_sensitivity = false;
 
                 foreach (unowned var iface in network_interface) {
@@ -250,15 +265,20 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
     }
 
     private void update_interfaces_names () {
+        // The VPN section stands for no device
         NM.Device[] devices = {};
+        WidgetNMInterface[] with_device = {};
         foreach (unowned var iface in network_interface) {
-            devices += iface.device;
+            if (iface.device != null) {
+                devices += iface.device;
+                with_device += iface;
+            }
         }
 
         var names = NM.Device.disambiguate_names (devices);
 
-        for (int i = 0; i < network_interface.length (); i++) {
-            network_interface.nth_data (i).display_title = names[i];
+        for (int i = 0; i < with_device.length; i++) {
+            with_device[i].display_title = names[i];
         }
     }
 
@@ -300,6 +320,9 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
     }
 
     private void update_state () {
+        // The badge belongs to the connection shown, so it goes when that is no longer a modem
+        string? next_extra_info = null;
+
         if (!nm_client.networking_get_enabled ()) {
             state = Network.State.DISCONNECTED_AIRPLANE_MODE;
         } else {
@@ -312,14 +335,17 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
                 if (score < best_score) {
                     next_state = inter.state;
                     best_score = score;
+                    next_extra_info = null;
                     if (inter is Network.ModemInterface) {
-                        extra_info = ((Network.ModemInterface) inter).extra_info;
+                        next_extra_info = ((Network.ModemInterface) inter).extra_info;
                     }
                 }
             }
 
             state = next_state;
         }
+
+        extra_info = next_extra_info;
     }
 
     private void update_vpn_connection () {

@@ -77,9 +77,9 @@ public class Network.Indicator : Wingpanel.Indicator {
             rfkill.airplane_mode = !rfkill.airplane_mode;
         });
 
-        rfkill.device_changed.connect (() => {
-            airplane_action.set_state (new Variant.boolean (rfkill.airplane_mode));
-        });
+        rfkill.device_added.connect (update_airplane_state);
+        rfkill.device_changed.connect (update_airplane_state);
+        rfkill.device_deleted.connect (update_airplane_state);
 
         popover_widget.action_group.add_action (airplane_action);
 
@@ -94,6 +94,10 @@ public class Network.Indicator : Wingpanel.Indicator {
 
     public override Gtk.Widget? get_widget () {
         return popover_widget;
+    }
+
+    private void update_airplane_state () {
+        airplane_action.set_state (new Variant.boolean (rfkill.airplane_mode));
     }
 
     private void update_tailscale () {

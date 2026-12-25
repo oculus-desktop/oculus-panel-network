@@ -42,3 +42,18 @@ test('display-widget', executable(
     dependencies: test_deps,
     build_by_default: false,
 ))
+
+# The whole plugin against fake NetworkManager and ModemManager services on a private bus
+if dbus_run_session.found()
+    plugin_test = executable(
+        'test-plugin',
+        'PluginTest.vala',
+        'FakeSystemBus.vala',
+        config_file,
+        plugin_sources,
+        gresource,
+        dependencies: plugin_deps,
+        build_by_default: false,
+    )
+    test('plugin', dbus_run_session, args: ['--', plugin_test], depends: plugin_test, timeout: 120)
+endif

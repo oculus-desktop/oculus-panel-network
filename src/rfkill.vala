@@ -52,7 +52,13 @@ public class RFKillDevice {
     }
 }
 
+[CCode (has_target = false)]
+public delegate int RFKillOpener ();
+
 public class RFKillManager : Object {
+    /* Stands in for opening /dev/rfkill, so tests never touch the real radios */
+    public static RFKillOpener? opener = null;
+
     public signal void device_added (RFKillDevice device);
     public signal void device_changed (RFKillDevice device);
     public signal void device_deleted (RFKillDevice device);
@@ -62,7 +68,7 @@ public class RFKillManager : Object {
     }
 
     public void open () {
-        watch (Posix.open ("/dev/rfkill", Posix.O_RDWR));
+        watch (opener != null ? opener () : Posix.open ("/dev/rfkill", Posix.O_RDWR));
     }
 
     /* Follow the kernel's rfkill events on an already open descriptor */
