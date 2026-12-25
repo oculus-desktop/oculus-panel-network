@@ -79,6 +79,7 @@ shared_module(
 
 subdir('data')
 subdir('po')
+subdir('tests')
 vapigen = find_program('vapigen', required: false)
 g_ir_dep = dependency('gobject-introspection-1.0', required: false)
 if vapigen.found() and g_ir_dep.found()

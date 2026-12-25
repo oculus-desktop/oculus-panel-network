@@ -62,7 +62,12 @@ public class RFKillManager : Object {
     }
 
     public void open () {
-        fd = Posix.open ("/dev/rfkill", Posix.O_RDWR);
+        watch (Posix.open ("/dev/rfkill", Posix.O_RDWR));
+    }
+
+    /* Follow the kernel's rfkill events on an already open descriptor */
+    public void watch (int rfkill_fd) {
+        fd = rfkill_fd;
         Posix.fcntl (fd, Posix.F_SETFL, Posix.O_NONBLOCK);
 
         /* Read initial state */
