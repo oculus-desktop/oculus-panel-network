@@ -90,11 +90,13 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
         toggle.notify["active"].connect (() => {
             if (!updating) {
                 // Signing in needs the browser, which Settings handles
-                if (toggle.active && (client.state == "NeedsLogin" || client.state == "NeedsMachineAuth")) {
-                    updating = true;
-                    toggle.active = false;
-                    updating = false;
-                    settings_requested ();
+                if (client.state == "NeedsLogin" || client.state == "NeedsMachineAuth") {
+                    // Putting the switch back lands here again, maybe after this handler has returned,
+                    // and there is nothing to disconnect
+                    if (toggle.active) {
+                        toggle.active = false;
+                        settings_requested ();
+                    }
                     return;
                 }
                 client.request_connected (toggle.active);

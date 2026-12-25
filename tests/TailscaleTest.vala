@@ -189,14 +189,11 @@ private void test_sign_in_goes_to_settings () {
     assert (requested == 1);
     assert (!toggle.active);
 
-    /* Give a wrong call the chance to arrive. Signing in is never attempted from the panel. (The switch going back
-     * currently sends a "Down" as well, which is not asserted either way.) */
+    /* Give a wrong call the chance to arrive. Signing in is never attempted from the panel, and the switch going back
+     * off is not a disconnect. */
     var until = get_monotonic_time () + 200 * TimeSpan.MILLISECOND;
     wait_for (() => get_monotonic_time () > until);
-    var calls = fake.calls ();
-    for (var i = before; i < calls.length; i++) {
-        assert (calls[i] != "Up");
-    }
+    assert (fake.calls ().length == before);
     section.disconnect (handler);
 }
 
