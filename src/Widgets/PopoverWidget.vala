@@ -4,7 +4,10 @@
 */
 
 public class Network.Widgets.PopoverWidget : Gtk.Box {
-    public NM.Client nm_client { get; construct; }
+    /* Set once NetworkManager has been read, along with loaded */
+    public NM.Client nm_client { get; private set; }
+    public bool loaded { get; private set; default = false; }
+    private bool is_open = false;
 
     public GLib.List<WidgetNMInterface>? network_interface { get; private owned set; }
     public SimpleActionGroup action_group { get; private set; }
@@ -50,12 +53,6 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
         };
         wifi_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         vpn_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-
-        try {
-            nm_client = new NM.Client ();
-        } catch (Error e) {
-            critical (e.message);
-        }
 
         var airplane_toggle = new SettingsToggle () {
             action_name = "network.airplane-mode",
@@ -127,18 +124,6 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
             show_settings_button.clicked.connect (show_settings);
         }
 
-        var vpn_interface = new VpnInterface (nm_client);
-        network_interface.append (vpn_interface);
-        add_interface (vpn_interface);
-
-        var devices = nm_client.get_devices ();
-        for (var i = 0; i < devices.length; i++) {
-            device_added_cb (devices.get (i));
-        }
-
-        toggle_revealer.reveal_child = other_box.get_child_at_index (0) != null;
-        update_vpn_connection ();
-
         if (hidden_item != null) {
             hidden_item.clicked.connect (() => {
                 bool found = false;
@@ -151,6 +136,30 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
             });
         }
 
+        toggle_revealer.reveal_child = other_box.get_child_at_index (0) != null;
+        load.begin ();
+    }
+
+    /* Reading NetworkManager's objects takes a while: the popover fills in when they are here */
+    private async void load () {
+        try {
+            nm_client = yield new NM.Client.@async (null);
+        } catch (Error e) {
+            critical (e.message);
+            return;
+        }
+
+        var vpn_interface = new VpnInterface (nm_client);
+        network_interface.append (vpn_interface);
+        add_interface (vpn_interface);
+
+        var devices = nm_client.get_devices ();
+        for (var i = 0; i < devices.length; i++) {
+            device_added_cb (devices.get (i));
+        }
+
+        update_vpn_connection ();
+
         /* Monitor network manager */
         nm_client.device_added.connect (device_added_cb);
         nm_client.device_removed.connect (device_removed_cb);
@@ -158,6 +167,8 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
         nm_client.notify["networking-enabled"].connect (update_state);
 
         vpn_interface.notify["state"].connect (update_state);
+
+        loaded = true;
     }
 
     private void add_interface (WidgetNMInterface widget_interface) {
@@ -210,6 +221,7 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
     }
 
     public void opened () {
+        is_open = true;
         foreach (unowned var iface in network_interface) {
             if (iface is WifiInterface) {
                 ((WifiInterface) iface).start_scanning ();
@@ -218,6 +230,7 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
     }
 
     public void closed () {
+        is_open = false;
         foreach (unowned var iface in network_interface) {
             if (iface is WifiInterface) {
                 ((WifiInterface) iface).cancel_scanning ();
@@ -241,6 +254,9 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
         foreach (var widget_interface in network_interface) {
             if (widget_interface.device == device) {
                 network_interface.remove (widget_interface);
+                if (widget_interface is WifiInterface) {
+                    ((WifiInterface) widget_interface).detach ();
+                }
 
                 // Wired and modem interfaces are tiles in other_box, the others are sections of a box
                 unowned var parent = widget_interface.get_parent ();
@@ -311,6 +327,9 @@ public class Network.Widgets.PopoverWidget : Gtk.Box {
             network_interface.append (widget_interface);
             add_interface (widget_interface);
             widget_interface.notify["state"].connect (update_state);
+            if (is_open && widget_interface is WifiInterface) {
+                ((WifiInterface) widget_interface).start_scanning ();
+            }
         }
 
         update_interfaces_names ();

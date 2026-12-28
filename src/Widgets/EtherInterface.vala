@@ -19,8 +19,11 @@
 public class Network.EtherInterface : Network.WidgetNMInterface {
     private SettingsToggle ethernet_item;
     private SimpleAction toggle_ethernet_action;
+    private NM.Client nm_client;
 
     public EtherInterface (NM.Client nm_client, NM.Device? _device) {
+        /* A field, not the parameter: a closure over a local would keep this widget alive for ever */
+        this.nm_client = nm_client;
         device = _device;
 
         ethernet_item = new SettingsToggle () {
@@ -43,7 +46,7 @@ public class Network.EtherInterface : Network.WidgetNMInterface {
                     critical ("Unable to find an ethernet connection to activate");
                 } else {
                     connection.set_path (remote_array.get (0).get_path ());
-                    nm_client.activate_connection_async.begin (connection, device, null, null, null);
+                    this.nm_client.activate_connection_async.begin (connection, device, null, null, null);
                 }
             } else if (device.get_state () == NM.DeviceState.ACTIVATED) {
                 device.disconnect_async.begin (null, () => { debug ("Successfully disconnected."); });

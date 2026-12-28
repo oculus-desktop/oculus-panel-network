@@ -7,11 +7,8 @@ public class Network.WifiMenuItem : Gtk.ListBoxRow {
     public NM.AccessPoint ap { get; private set; }
     public NM.DeviceState state { get; set; default = NM.DeviceState.DISCONNECTED; }
 
-    public GLib.Bytes ssid {
-        get {
-            return ap.get_ssid ();
-        }
-    }
+    /* Kept from the start: an access point that has gone no longer says what it was called */
+    public GLib.Bytes ssid { get; private set; }
 
     public uint8 strength {
         get {
@@ -71,6 +68,8 @@ public class Network.WifiMenuItem : Gtk.ListBoxRow {
 
         ap_list = new List<NM.AccessPoint> ();
 
+        ssid = ap.get_ssid ();
+
         /* Adding the access point triggers update */
         add_ap (ap);
 
@@ -88,7 +87,7 @@ public class Network.WifiMenuItem : Gtk.ListBoxRow {
             strength = uint8.max (strength, acess_point.get_strength ());
         }
 
-        label.label = NM.Utils.ssid_to_utf8 (ap.get_ssid ().get_data ());
+        label.label = NM.Utils.ssid_to_utf8 (ssid.get_data ());
 
         var flags = ap.get_wpa_flags () | ap.get_rsn_flags ();
         var is_secured = false;

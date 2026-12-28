@@ -29,6 +29,14 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
 
     private uint timeout_scan = 0;
     private Cancellable wifi_scan_cancellable = new Cancellable ();
+    private bool scanning_open = false;
+    private NM.DeviceState last_device_state = NM.DeviceState.UNKNOWN;
+
+    /* One row for each network name, and the row each access point is in */
+    private HashTable<Bytes, WifiMenuItem> rows_by_ssid = new HashTable<Bytes, WifiMenuItem> (Bytes.hash, (a, b) => a.compare (b) == 0);
+    private HashTable<NM.AccessPoint, WifiMenuItem> rows_by_ap =
+        new HashTable<NM.AccessPoint, WifiMenuItem> (direct_hash, direct_equal);
+    private uint update_id = 0;
 
     public WifiInterface (NM.Client nm_client, NM.Device? _device) {
         Object (nm_client: nm_client);
@@ -44,21 +52,52 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
         /* Monitor killswitch status */
         rfkill = new RFKillManager ();
         rfkill.open ();
-        rfkill.device_added.connect (update);
-        rfkill.device_changed.connect (update);
-        rfkill.device_deleted.connect (update);
+        rfkill.device_added.connect (queue_update);
+        rfkill.device_changed.connect (queue_update);
+        rfkill.device_deleted.connect (queue_update);
 
-        wifi_device.notify["active-access-point"].connect (update);
-        wifi_device.access_point_added.connect (access_point_added_cb);
+        wifi_device.notify["active-access-point"].connect (queue_update);
+        wifi_device.access_point_added.connect (access_points_changed);
         wifi_device.access_point_removed.connect (access_point_removed_cb);
         wifi_device.state_changed.connect (update);
 
-        var aps = wifi_device.get_access_points ();
-        if (aps != null && aps.length > 0) {
-            aps.foreach (access_point_added_cb);
-        }
+        /* The list is only filled in while it can be seen */
+        map.connect (update);
 
         update ();
+    }
+
+    /* The device is gone: stop watching the radios, which otherwise keeps a descriptor open */
+    public void detach () {
+        cancel_scanning ();
+        cancel_scan ();
+        rfkill.close ();
+    }
+
+    private void access_points_changed () {
+        if (get_mapped ()) {
+            queue_update ();
+        }
+    }
+
+    /* Taken out at once, so that there is never a row for an access point that can't be joined */
+    private void access_point_removed_cb (Object ap) {
+        var row = rows_by_ap[(NM.AccessPoint) ap];
+        if (row != null) {
+            remove_access_point ((NM.AccessPoint) ap, row);
+            access_points_changed ();
+        }
+    }
+
+    /* Signals come in bursts: one update for all of them */
+    private void queue_update () {
+        if (update_id == 0) {
+            update_id = Idle.add (() => {
+                update_id = 0;
+                update ();
+                return Source.REMOVE;
+            });
+        }
     }
 
     construct {
@@ -150,6 +189,16 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
     }
 
     private void update () {
+        if (get_mapped ()) {
+            sync_access_points ();
+        }
+
+        /* Before the state, which is read along with the network's name */
+        active_ap = wifi_device.get_active_access_point ();
+        if (active_ap != null && active_ap.ssid != null) {
+            active_ap_name = NM.Utils.ssid_to_utf8 (active_ap.ssid.get_data ());
+        }
+
         switch (wifi_device.state) {
         case NM.DeviceState.UNKNOWN:
         case NM.DeviceState.UNMANAGED:
@@ -219,8 +268,6 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
         wifi_item.set_sensitive (!hardware_locked);
         wifi_item.active = !locked;
 
-        active_ap = wifi_device.get_active_access_point ();
-
         if (wifi_device.state == NM.DeviceState.UNAVAILABLE || state == Network.State.FAILED_WIFI) {
             revealer.reveal_child = false;
             hidden_sensitivity = false;
@@ -228,6 +275,13 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
             revealer.reveal_child = true;
             hidden_sensitivity = true;
         }
+
+        /* Wi-Fi coming on while the popover is open is worth a look */
+        if (scanning_open && wifi_device.state == NM.DeviceState.DISCONNECTED
+            && last_device_state == NM.DeviceState.UNAVAILABLE) {
+            request_scan ();
+        }
+        last_device_state = wifi_device.state;
     }
 
     private async void wifi_activate_cb (WifiMenuItem i) requires (device != null) {
@@ -350,16 +404,23 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
         /* Do an update at the next iteration of the main loop, so as every
          * signal is flushed (for instance signals responsible for radio button
          * checked) */
-        Idle.add (() => { update (); return false; });
+        queue_update ();
     }
 
     public void start_scanning () {
-        wifi_scan_cancellable.reset ();
-        wifi_device.request_scan_async.begin (wifi_scan_cancellable, null);
+        scanning_open = true;
+        request_scan ();
     }
 
     public void cancel_scanning () {
+        scanning_open = false;
         wifi_scan_cancellable.cancel ();
+    }
+
+    private void request_scan () {
+        wifi_scan_cancellable.cancel ();
+        wifi_scan_cancellable = new Cancellable ();
+        wifi_device.request_scan_async.begin (wifi_scan_cancellable, null);
     }
 
     private NM.Connection? get_valid_connection (NM.AccessPoint ap, GenericArray<NM.Connection> ap_connections) {
@@ -431,38 +492,52 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
         }
     }
 
-    private void access_point_added_cb (Object ap_) {
-        NM.AccessPoint ap = (NM.AccessPoint)ap_;
-        unowned GLib.Bytes ap_ssid = ap.ssid;
+    /* Brings the rows in line with the access points there are, leaving the rest alone */
+    private void sync_access_points () {
+        var gone = new HashTable<NM.AccessPoint, WifiMenuItem> (direct_hash, direct_equal);
+        rows_by_ap.foreach ((ap, row) => gone[ap] = row);
 
-        bool found = false;
-
-        for (int i = 0; wifi_list.get_row_at_index (i) != null; i++) {
-            var menu_item = (WifiMenuItem) wifi_list.get_row_at_index (i);
-
-            var menu_ssid = menu_item.ssid;
-            if (menu_ssid != null && ap.ssid != null && ap.ssid.compare (menu_ssid) == 0) {
-                found = true;
-                menu_item.add_ap (ap);
-                break;
+        /* Added before removed, so that a network whose access point is replaced keeps its row */
+        foreach (unowned var ap in wifi_device.get_access_points ().data) {
+            if (!gone.remove (ap) && !rows_by_ap.contains (ap)) {
+                add_access_point (ap);
             }
         }
 
+        gone.foreach ((ap, row) => remove_access_point (ap, row));
+    }
+
+    private void add_access_point (NM.AccessPoint ap) {
         /* Sometimes network manager sends a (fake?) AP without a valid ssid. */
-        if (!found && ap_ssid != null) {
-            var item = new WifiMenuItem (ap, blank_item);
-
-            wifi_list.append (item);
-
-            update ();
+        if (ap.ssid == null) {
+            return;
         }
 
+        var row = rows_by_ssid[ap.ssid];
+        if (row == null) {
+            row = new WifiMenuItem (ap, blank_item);
+            rows_by_ssid[ap.ssid] = row;
+            wifi_list.append (row);
+        } else {
+            row.add_ap (ap);
+        }
+        rows_by_ap[ap] = row;
+    }
+
+    private void remove_access_point (NM.AccessPoint ap, WifiMenuItem row) {
+        var ssid = row.ssid;
+        rows_by_ap.remove (ap);
+        if (!row.remove_ap (ap)) {
+            rows_by_ssid.remove (ssid);
+            if (active_wifi_item == row) {
+                active_wifi_item = null;
+            }
+            wifi_list.remove (row);
+        }
     }
 
     private void update_active_ap () {
         debug ("Update active AP");
-
-        active_ap = wifi_device.get_active_access_point ();
 
         if (active_wifi_item != null) {
             if (active_wifi_item.state == NM.DeviceState.CONFIG) {
@@ -475,57 +550,18 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
             debug ("No active AP");
             blank_item.active = true;
         } else {
-            unowned GLib.Bytes active_ap_ssid = active_ap.ssid;
-            active_ap_name = NM.Utils.ssid_to_utf8 (active_ap_ssid.get_data ());
             debug ("Active ap: %s", active_ap_name);
 
-            bool found = false;
-
-            for (int i = 0; wifi_list.get_row_at_index (i) != null; i++) {
-                var menu_item = (WifiMenuItem) wifi_list.get_row_at_index (i);
-
-                if (active_ap_ssid.compare (menu_item.ssid) == 0) {
-                    found = true;
-                    menu_item.active = true;
-                    active_wifi_item = menu_item;
-                    active_wifi_item.state = device.state;
-                }
-            }
-
-            /* This can happen at start, when the access point list is populated. */
-            if (!found) {
+            var row = active_ap.ssid != null ? rows_by_ssid[active_ap.ssid] : null;
+            if (row != null) {
+                row.active = true;
+                active_wifi_item = row;
+                active_wifi_item.state = device.state;
+            } else {
+                /* This can happen at start, when the access point list is populated. */
                 debug ("Active AP not added");
             }
         }
-    }
-
-    private void access_point_removed_cb (Object ap_) {
-        NM.AccessPoint ap = (NM.AccessPoint)ap_;
-        if (ap.ssid == null) {
-          update ();
-          return;
-        }
-
-        WifiMenuItem found_item = null;
-
-        for (int i = 0; wifi_list.get_row_at_index (i) != null; i++) {
-            var menu_item = (WifiMenuItem) wifi_list.get_row_at_index (i);
-
-            assert (menu_item != null);
-
-            if (ap.ssid.compare (menu_item.ssid) == 0) {
-                found_item = menu_item;
-                break;
-            }
-        }
-
-        if (found_item == null) {
-            critical ("Couldn't remove an access point which has not been added.");
-        } else if (!found_item.remove_ap (ap)) {
-            wifi_list.remove (found_item);
-        }
-
-        update ();
     }
 
     private Network.State strength_to_state (uint8 strength) {
@@ -552,7 +588,6 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
         if (state == State.DISCONNECTED) {
             placeholder.visible_child_name = "scanning";
             cancel_scan ();
-            wifi_device.request_scan_async.begin (null, null);
             timeout_scan = Timeout.add (5000, () => {
                 timeout_scan = 0;
                 placeholder.visible_child_name = "no-aps";
@@ -561,7 +596,8 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
         }
     }
 
-    private int sort_func (Gtk.ListBoxRow r1, Gtk.ListBoxRow r2) {
+    /* Static: a method here would have the list hold its own section, which then never goes away */
+    private static int sort_func (Gtk.ListBoxRow r1, Gtk.ListBoxRow r2) {
         if (r1 == null || r2 == null) {
             return 0;
         }

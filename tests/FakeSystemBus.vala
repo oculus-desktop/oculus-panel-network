@@ -37,6 +37,10 @@ public class FakeSystemBus {
     private string[] log = {};
     private Variant[] bodies = {};
     private int serial = 0;
+    /* Replies to this method are held back this long, on GDBus's own thread */
+    private string delayed_method = "";
+    private string delayed_path = "";
+    private uint delay_ms = 0;
 
     public FakeSystemBus (string address) throws Error {
         connection = new DBusConnection.for_address_sync (address,
@@ -57,6 +61,9 @@ public class FakeSystemBus {
         objects.remove_all ();
         log = {};
         bodies = {};
+        delayed_method = "";
+        delayed_path = "";
+        delay_ms = 0;
         mutex.unlock ();
 
         add (NM_PATH, NM_IFACE, "Version", new Variant.string ("1.58.0"), "State", u (70),
@@ -78,6 +85,14 @@ public class FakeSystemBus {
         mutex.unlock ();
         add (REPLY_ACTIVE, ACTIVE_IFACE, "Connection", path (REPLY_CONNECTION), "Id", str ("reply"),
             "Type", str ("802-3-ethernet"), "State", u (1), "Devices", paths ({}));
+    }
+
+    public void delay (string method, string object_path, uint ms) {
+        mutex.lock ();
+        delayed_method = method;
+        delayed_path = object_path;
+        delay_ms = ms;
+        mutex.unlock ();
     }
 
     public static Variant u (uint32 v) { return new Variant.uint32 (v); }
@@ -411,7 +426,9 @@ public class FakeSystemBus {
                 result = new Variant.tuple ({});
                 break;
         }
+        uint wait = member == delayed_method && object_path == delayed_path ? delay_ms : 0;
         mutex.unlock ();
+        Thread.usleep (wait * 1000);
 
         DBusMessage reply;
         if (result != null) {

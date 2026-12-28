@@ -15,6 +15,7 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
     private Gtk.DropDown exit_dropdown;
     private string[] exit_addresses = {};
     private bool updating = false;
+    private bool dirty = true;
 
     public TailscaleSection (TailscaleClient client) {
         Object (client: client, orientation: Gtk.Orientation.VERTICAL, spacing: 0);
@@ -109,14 +110,26 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
             }
         });
 
-        client.changed.connect (update);
-        update ();
+        client.changed.connect (changed);
+        map.connect (refresh);
+        changed ();
     }
 
-    private void update () {
-        updating = true;
-
+    /* Whether there is anything to show is always followed, the rest only while it can be seen */
+    private void changed () {
+        dirty = true;
         visible = client.available;
+        if (get_mapped ()) {
+            refresh ();
+        }
+    }
+
+    private void refresh () {
+        if (!dirty) {
+            return;
+        }
+        dirty = false;
+        updating = true;
 
         toggle.active = client.state == "Running" || client.state == "Starting";
         switch (client.state) {
@@ -153,9 +166,8 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
         }
 
         // Exit nodes: "None" plus every peer that offers to be one
-        var model = new Gtk.StringList (null);
+        string[] names = { _("None") };
         exit_addresses = {};
-        model.append (_("None"));
         exit_addresses += "";
         uint selected = 0;
 
@@ -170,7 +182,7 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
 
                 var name = peer.get_string_member ("name");
                 var ip = peer.get_string_member ("ip");
-                model.append (peer.get_boolean_member ("online") ? name : _("%s (offline)").printf (name));
+                names += peer.get_boolean_member ("online") ? name : _("%s (offline)").printf (name);
                 exit_addresses += ip;
                 if (client.exit_node != "" && client.exit_node == ip) {
                     selected = exit_addresses.length - 1;
@@ -180,11 +192,27 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
             warning ("Could not read the Tailscale devices: %s", e.message);
         }
 
-        exit_dropdown.model = model;
+        // A new list closes an open dropdown, so it is replaced only when its entries differ
+        if (!lists (names)) {
+            exit_dropdown.model = new Gtk.StringList (names);
+        }
         exit_dropdown.selected = selected;
         exit_revealer.reveal_child = client.connected && exit_addresses.length > 1;
         exit_dropdown.sensitive = !client.managed;
 
         updating = false;
+    }
+
+    private bool lists (string[] names) {
+        var model = (Gtk.StringList) exit_dropdown.model;
+        if (model.get_n_items () != names.length) {
+            return false;
+        }
+        for (int i = 0; i < names.length; i++) {
+            if (model.get_string (i) != names[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 }

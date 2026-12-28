@@ -55,8 +55,11 @@ public class Network.ModemInterface : Network.WidgetNMInterface {
 
     private DBusObjectManagerClient? modem_manager;
     private Gtk.ToggleButton modem_item;
+    private NM.Client nm_client;
 
     public ModemInterface (NM.Client nm_client, NM.Device? _device) {
+        /* A field, not the parameter: a closure over a local would keep this widget alive for ever */
+        this.nm_client = nm_client;
         device = _device;
 
         modem_item = new Gtk.ToggleButton () {
@@ -80,7 +83,7 @@ public class Network.ModemInterface : Network.WidgetNMInterface {
 
         modem_item.toggled.connect (() => {
             if (modem_item.active && device.state == NM.DeviceState.DISCONNECTED) {
-                nm_client.activate_connection_async.begin (null, device, null, null, null);
+                this.nm_client.activate_connection_async.begin (null, device, null, null, null);
             } else if (!modem_item.active && device.state == NM.DeviceState.ACTIVATED) {
                 device.disconnect_async.begin (null, () => { debug ("Successfully disconnected."); });
             }

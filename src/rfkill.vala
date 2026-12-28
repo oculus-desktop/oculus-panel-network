@@ -81,7 +81,25 @@ public class RFKillManager : Object {
 
         /* Monitor for events */
         var channel = new IOChannel.unix_new (fd);
-        channel.add_watch (IOCondition.IN | IOCondition.HUP | IOCondition.ERR, () => { return read_event (); });
+        watch_id = channel.add_watch (IOCondition.IN | IOCondition.HUP | IOCondition.ERR, () => {
+            var again = read_event ();
+            if (!again) {
+                watch_id = 0;
+            }
+            return again;
+        });
+    }
+
+    /* Stop following events. The watch holds a reference, so this is the only way to let go of the manager */
+    public void close () {
+        if (watch_id != 0) {
+            Source.remove (watch_id);
+            watch_id = 0;
+        }
+        if (fd >= 0) {
+            Posix.close (fd);
+            fd = -1;
+        }
     }
 
     public List<RFKillDevice> get_devices () {
@@ -155,6 +173,7 @@ public class RFKillManager : Object {
     }
 
     internal int fd = -1;
+    private uint watch_id = 0;
     private List<RFKillDevice> _devices;
 
     private bool read_event () {

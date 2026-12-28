@@ -168,7 +168,7 @@ private Gtk.Window show (Gtk.Widget widget) {
 
 /* libnma's own dialog layout names an icon size GTK 4 doesn't have, which would otherwise end the test */
 private void allow_libnma_critical () {
-    Test.log_set_fatal_handler ((domain, level, message) => !("GtkIconSize" in message));
+    GLib.Test.log_set_fatal_handler ((domain, level, message) => !("GtkIconSize" in message));
 }
 
 private Gtk.Dialog? dialog () {
@@ -190,6 +190,7 @@ private void test_wired () {
     bus.add_device ("virbr0", 14, 100);
 
     var popover = new Network.Widgets.PopoverWidget (true);
+    wait_for (() => popover.loaded);
     var window = show (popover);
 
     /* Virtual and unknown devices get no tile */
@@ -275,6 +276,7 @@ private void test_modem () {
     var device = bus.add_device ("wwan0", 8, 30, modem);
 
     var popover = new Network.Widgets.PopoverWidget (false);
+    wait_for (() => popover.loaded);
     var window = show (popover);
     var tile = (Network.ModemInterface) popover.network_interface.nth_data (1);
     var button = first<Gtk.ToggleButton> (tile);
@@ -371,6 +373,7 @@ private void test_wifi_networks () {
     bus.add_access_point (device, "Office", 40, 0, 0x200); // 802.1X
 
     var popover = new Network.Widgets.PopoverWidget (true);
+    wait_for (() => popover.loaded);
     var window = show (popover);
     var wifi = (Network.WifiInterface) popover.network_interface.nth_data (1);
     var revealer = first<Gtk.Revealer> (wifi);
@@ -488,6 +491,7 @@ private void test_wifi_states_and_switch () {
     var home = bus.add_access_point (device, "Home", 90, 0, 0x100 | 0x8);
 
     var popover = new Network.Widgets.PopoverWidget (true);
+    wait_for (() => popover.loaded);
     var window = show (popover);
     var wifi = (Network.WifiInterface) popover.network_interface.nth_data (1);
     var radio = radios[radios.length - 1];
@@ -575,6 +579,7 @@ private void test_hidden_network () {
     bus.reset ();
     var device = bus.add_device ("wlan0", 2, 30);
     var popover = new Network.Widgets.PopoverWidget (true);
+    wait_for (() => popover.loaded);
     var window = show (popover);
     var hidden = menu_item (popover, "Connect to Hidden Network…");
     assert_nonnull (hidden);
@@ -605,6 +610,7 @@ private void test_vpn () {
     var already = bus.activate (tunnel, "Tunnel", "wireguard", 2);
 
     var popover = new Network.Widgets.PopoverWidget (true);
+    wait_for (() => popover.loaded);
     var window = show (popover);
     var vpn = (Network.VpnInterface) popover.network_interface.nth_data (0);
     wait_for (() => all (vpn, typeof (Network.VpnMenuItem)).length == 2);
@@ -669,6 +675,7 @@ private void test_vpn () {
 
 private void test_airplane_and_settings_links () {
     var popover = new Network.Widgets.PopoverWidget (true);
+    wait_for (() => popover.loaded);
     var window = show (popover);
     var airplane = toggle_named (popover, "Airplane Mode");
 
@@ -709,6 +716,7 @@ private void test_indicator () {
     assert_true (indicator.visible);
     var display = indicator.get_display_widget ();
     var popover = (Network.Widgets.PopoverWidget) indicator.get_widget ();
+    wait_for (() => popover.loaded);
     var window = show (popover);
     var image = first<Gtk.Image> (display);
     var radio = radios[0];
@@ -766,6 +774,7 @@ private void test_started_in_airplane_mode () {
     radio_blocked = 1;
     var indicator = new Network.Indicator (true);
     var popover = (Network.Widgets.PopoverWidget) indicator.get_widget ();
+    wait_for (() => popover.loaded);
     var airplane = toggle_named (popover, "Airplane Mode");
     assert_cmpstr (airplane.icon_name, CompareOperator.EQ, "panel-network-airplane-mode-symbolic");
     var window = show (popover);
@@ -779,6 +788,7 @@ private void test_greeter_indicator () {
     var indicator = new Network.Indicator (false);
     var display = indicator.get_display_widget ();
     var popover = (Network.Widgets.PopoverWidget) indicator.get_widget ();
+    wait_for (() => popover.loaded);
 
     /* On the login screen there's nothing to open, and no middle-click hint */
     wait_for (() => display.tooltip_markup == "Disconnected");
@@ -786,6 +796,238 @@ private void test_greeter_indicator () {
         assert_not_reached ();
     }
     assert_cmpint ((int) popover.network_interface.length (), CompareOperator.EQ, 2);
+}
+
+/* Updates of the Wi-Fi section, each of which says what it settled on */
+private int wifi_updates;
+
+private void count_wifi_updates () {
+    wifi_updates = 0;
+    Log.set_default_handler ((domain, level, message) => {
+        if ("New network state" in message) {
+            wifi_updates++;
+        }
+    });
+}
+
+private int scans () {
+    int count = 0;
+    foreach (var call in bus.calls ()) {
+        if (call.has_prefix ("RequestScan ")) {
+            count++;
+        }
+    }
+    return count;
+}
+
+private uint rows_in (Gtk.Widget root) {
+    return all (root, typeof (Network.WifiMenuItem)).length;
+}
+
+private Network.WifiInterface wifi_of (Network.Widgets.PopoverWidget popover) {
+    wait_for (() => popover.network_interface.length () == 2);
+    return (Network.WifiInterface) popover.network_interface.nth_data (1);
+}
+
+/* Popovers of earlier cases live on and follow the fake too: counting needs a process of its own */
+private bool alone () {
+    if (GLib.Test.subprocess ()) {
+        return true;
+    }
+    GLib.Test.trap_subprocess (null, 0, 0);
+    GLib.Test.trap_assert_passed ();
+    return false;
+}
+
+/* The first widgets of a process take GTK tens of milliseconds by themselves: not what is measured here */
+private void warm_up () {
+    var popover = new Network.Widgets.PopoverWidget (true);
+    wait_for (() => popover.loaded);
+    settle ();
+}
+
+private void test_load_does_not_block () {
+    if (!alone ()) {
+        return;
+    }
+    bus.add_device ("enp1s0", 1, 100);
+    warm_up ();
+    bus.delay ("GetManagedObjects", "/org/freedesktop", 400);
+
+    var stall = new Test.Stall ();
+    var popover = new Network.Widgets.PopoverWidget (true);
+    assert_true (stall.finish (900) < Test.Stall.LIMIT_MS);
+    wait_for (() => popover.network_interface.length () == 2);
+    wait_for (() => popover.state == Network.State.CONNECTED_WIRED);
+}
+
+/* The network monitor asks NetworkManager for its properties, synchronously: not on the main loop */
+private void test_monitor_does_not_block () {
+    if (!alone ()) {
+        return;
+    }
+    warm_up ();
+    bus.delay ("GetAll", NM_PATH, 400);
+
+    var stall = new Test.Stall ();
+    var indicator = new Network.Indicator (true);
+    assert_true (stall.finish (900) < Test.Stall.LIMIT_MS);
+    assert_nonnull (indicator);
+}
+
+private void test_wifi_burst () {
+    if (!alone ()) {
+        return;
+    }
+    var device = bus.add_device ("wlan0", 2, 100);
+    for (int i = 0; i < 40; i++) {
+        bus.add_access_point (device, "net%d".printf (i), 50);
+    }
+
+    count_wifi_updates ();
+    var popover = new Network.Widgets.PopoverWidget (true);
+    var window = show (popover);
+    var wifi = wifi_of (popover);
+    wait_for (() => rows_in (wifi) == 40);
+    settle ();
+    assert_cmpint (wifi_updates, CompareOperator.LE, 3);
+
+    /* Access points arriving together share updates, and a row by name */
+    wifi_updates = 0;
+    for (int i = 0; i < 40; i++) {
+        bus.add_access_point (device, "more%d".printf (i % 20), 40);
+    }
+    /* Let them all reach libnm's queue before the main loop turns */
+    Thread.usleep (200 * 1000);
+    wait_for (() => rows_in (wifi) == 60);
+    settle ();
+    /* libnm hands them over in a few turns of the loop, not one, but far from one each */
+    assert_cmpint (wifi_updates, CompareOperator.LE, 20);
+}
+
+private void test_wifi_scans_only_on_open () {
+    if (!alone ()) {
+        return;
+    }
+    var device = bus.add_device ("wlan0", 2, 30);
+    var popover = new Network.Widgets.PopoverWidget (true);
+    var window = show (popover);
+    var wifi = wifi_of (popover);
+    bus.add_access_point (device, "one", 50);
+    bus.add_access_point (device, "two", 50);
+    wait_for (() => rows_in (wifi) == 2);
+    settle ();
+    assert_cmpint (scans (), CompareOperator.EQ, 0);
+
+    popover.opened ();
+    wait_for (() => scans () > 0);
+    bus.add_access_point (device, "three", 50);
+    wait_for (() => rows_in (wifi) == 3);
+    settle ();
+    assert_cmpint (scans (), CompareOperator.EQ, 1);
+
+    /* Wi-Fi coming back while open is worth another look */
+    bus.set_device_state (device, 20);
+    wait_for (() => popover.state == Network.State.DISCONNECTED && !first<Gtk.Revealer> (wifi).reveal_child);
+    bus.set_device_state (device, 30);
+    wait_for (() => scans () == 2);
+    popover.closed ();
+}
+
+/* Opened before NetworkManager has answered: the scan is owed */
+private void test_opened_while_loading () {
+    if (!alone ()) {
+        return;
+    }
+    bus.add_device ("wlan0", 2, 30);
+    bus.delay ("GetManagedObjects", "/org/freedesktop", 200);
+    var popover = new Network.Widgets.PopoverWidget (true);
+    popover.opened ();
+    wait_for (() => scans () == 1);
+    popover.closed ();
+}
+
+private void test_wifi_closed_does_no_work () {
+    if (!alone ()) {
+        return;
+    }
+    var device = bus.add_device ("wlan0", 2, 30);
+    var popover = new Network.Widgets.PopoverWidget (true);
+    var wifi = wifi_of (popover);
+    settle ();
+
+    count_wifi_updates ();
+    var home = bus.add_access_point (device, "Home", 90);
+    bus.add_access_point (device, "Cafe", 20);
+    settle ();
+    assert_cmpint (wifi_updates, CompareOperator.EQ, 0);
+    assert_cmpuint (rows_in (wifi), CompareOperator.EQ, 0);
+
+    var window = show (popover);
+    wait_for (() => rows_in (wifi) == 2);
+    var cafe = network_row (wifi, "Cafe");
+    window.child = null;
+    window.destroy ();
+
+    /* Removed and added while closed: put right on the next opening, without rebuilding the rest */
+    bus.remove_access_point (device, home);
+    bus.add_access_point (device, "Attic", 60);
+    settle ();
+    window = show (popover);
+    wait_for (() => network_row (wifi, "Attic") != null && network_row (wifi, "Home") == null);
+    assert_cmpuint (rows_in (wifi), CompareOperator.EQ, 2);
+    assert_true (network_row (wifi, "Cafe") == cafe);
+}
+
+private void test_removed_devices_are_freed () {
+    var cable = bus.add_device ("enp1s0", 1, 100);
+    var modem = bus.add_device ("wwan0", 8, 30, MM_PATH + "/Modem/0");
+    var wlan = bus.add_device ("wlan0", 2, 30);
+    bus.add_access_point (wlan, "Home", 90);
+    var popover = new Network.Widgets.PopoverWidget (true);
+    var window = show (popover);
+    wait_for (() => popover.network_interface.length () == 4);
+    settle ();
+
+    bool[] freed = new bool[3];
+    popover.network_interface.nth_data (1).weak_ref (() => freed[0] = true);
+    popover.network_interface.nth_data (2).weak_ref (() => freed[1] = true);
+    popover.network_interface.nth_data (3).weak_ref (() => freed[2] = true);
+    var radio = radios[radios.length - 1];
+
+    bus.remove_device (cable);
+    bus.remove_device (modem);
+    bus.remove_device (wlan);
+    wait_for (() => popover.network_interface.length () == 1);
+    settle ();
+    assert_true (freed[0]);
+    assert_true (freed[1]);
+    assert_true (freed[2]);
+    /* The Wi-Fi section's rfkill reader is closed too */
+    uint8 event[8] = {};
+    Posix.fcntl (radio, Posix.F_SETFL, Posix.O_NONBLOCK);
+    assert_cmpint ((int) Posix.read (radio, event, 8), CompareOperator.EQ, 0);
+}
+
+/* A network that wants a sign-in page first opens it, once, in a session only */
+private void test_captive_portal () {
+    if (!alone ()) {
+        return;
+    }
+    bus.add_device ("enp1s0", 1, 100);
+    var indicator = new Network.Indicator (true);
+    var greeter = new Network.Indicator (false);
+    var popover = (Network.Widgets.PopoverWidget) indicator.get_widget ();
+    var other = (Network.Widgets.PopoverWidget) greeter.get_widget ();
+    wait_for (() => popover.loaded && other.loaded);
+    settle ();
+    assert_cmpstr (opened_links (), CompareOperator.EQ, "");
+
+    bus.set_prop (NM_PATH, NM_IFACE, "Connectivity", FakeSystemBus.u (2));
+    wait_for (() => opened_links () == "captive-portal\n");
+    bus.set_prop (NM_PATH, NM_IFACE, "Connectivity", FakeSystemBus.u (4));
+    settle ();
+    assert_cmpstr (opened_links (), CompareOperator.EQ, "captive-portal\n");
 }
 
 private void write_executable (string name, string contents) throws Error {
@@ -805,6 +1047,10 @@ private void install_fake_handlers () throws Error {
         .printf (scratch));
     FileUtils.set_contents (Path.build_filename (applications, "mimeapps.list"),
         "[Default Applications]\nx-scheme-handler/settings=fake-settings.desktop\n");
+
+    write_executable ("capnet", "#!/bin/sh\necho captive-portal >> '%s'\n".printf (opened));
+    FileUtils.set_contents (Path.build_filename (applications, "com.oculusdesktop.capnet-assist.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Portal\nExec=%s/capnet\n".printf (scratch));
 
     Environment.set_variable ("XDG_DATA_HOME", scratch, true);
     Environment.set_variable ("XDG_CONFIG_HOME", Path.build_filename (scratch, "config"), true);
@@ -852,7 +1098,7 @@ int main (string[] args) {
         Environment.set_variable ("DISPLAY", display, true);
     }
 
-    Test.init (ref args);
+    GLib.Test.init (ref args);
     Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
     if (!Gtk.init_check ()) {
         test_bus.stop ();
@@ -879,8 +1125,16 @@ int main (string[] args) {
     plugin_suite.add (new TestCase ("indicator", set_up, (fixture) => test_indicator (), tear_down));
     plugin_suite.add (new TestCase ("indicator-greeter", set_up, (fixture) => test_greeter_indicator (), tear_down));
     plugin_suite.add (new TestCase ("indicator-airplane-at-start", set_up, (fixture) => test_started_in_airplane_mode (), tear_down));
+    plugin_suite.add (new TestCase ("load-does-not-block", set_up, (fixture) => test_load_does_not_block (), tear_down));
+    plugin_suite.add (new TestCase ("monitor-does-not-block", set_up, (fixture) => test_monitor_does_not_block (), tear_down));
+    plugin_suite.add (new TestCase ("wifi-burst", set_up, (fixture) => test_wifi_burst (), tear_down));
+    plugin_suite.add (new TestCase ("wifi-scan-on-open", set_up, (fixture) => test_wifi_scans_only_on_open (), tear_down));
+    plugin_suite.add (new TestCase ("opened-while-loading", set_up, (fixture) => test_opened_while_loading (), tear_down));
+    plugin_suite.add (new TestCase ("wifi-closed", set_up, (fixture) => test_wifi_closed_does_no_work (), tear_down));
+    plugin_suite.add (new TestCase ("devices-freed", set_up, (fixture) => test_removed_devices_are_freed (), tear_down));
+    plugin_suite.add (new TestCase ("captive-portal", set_up, (fixture) => test_captive_portal (), tear_down));
     TestSuite.get_root ().add_suite ((owned) plugin_suite);
-    var status = Test.run ();
+    var status = GLib.Test.run ();
     /* The private bus goes away with the test: that must not end it first */
     system.exit_on_close = false;
     test_bus.stop ();

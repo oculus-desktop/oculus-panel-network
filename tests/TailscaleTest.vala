@@ -213,6 +213,37 @@ private void test_managed_and_disabled () {
     assert_false (section.visible);
 }
 
+private void test_closed_and_in_place () {
+    var dropdown = find<Gtk.DropDown> (section);
+    var revealer = find<Gtk.Revealer> (section);
+
+    /* The section shows up as soon as there is something to show, but nothing is filled in while it is closed */
+    window.child = null;
+    var closed_model = dropdown.model;
+    fake.state = "Running";
+    fake.peers = PEERS;
+    wait_for (() => client.peers == PEERS);
+    assert_true (section.visible);
+    assert_true (dropdown.model == closed_model);
+    assert_false (revealer.reveal_child);
+
+    window.child = section;
+    wait_for (() => revealer.reveal_child);
+    var model = (Gtk.StringList) dropdown.model;
+    assert_cmpint ((int) model.get_n_items (), CompareOperator.EQ, 3);
+
+    /* The same devices keep their list, with the new address */
+    var moved = PEERS.replace ("100.0.0.3", "100.0.0.9");
+    fake.peers = moved;
+    wait_for (() => client.peers == moved);
+    assert_true (dropdown.model == model);
+    var before = fake.calls ().length;
+    dropdown.selected = 2;
+    wait_for (() => fake.calls ().length == before + 1);
+    assert_cmpstr (fake.calls ()[before], CompareOperator.EQ, "SetExitNode 100.0.0.9");
+}
+
+private Gtk.Window window;
 private DBusConnection connection;
 private uint object_id;
 private uint name_id;
@@ -231,6 +262,9 @@ private void set_up (void* fixture) {
     client = new Network.TailscaleClient ();
     section = new Network.Widgets.TailscaleSection (client);
     assert_false (section.visible);
+    /* In an open popover */
+    window = new Gtk.Window () { child = section };
+    window.present ();
 }
 
 private void tear_down (void* fixture) {
@@ -238,6 +272,8 @@ private void tear_down (void* fixture) {
     if (object_id == 0) {
         return;
     }
+    window.destroy ();
+    window = null;
     section = null;
     client = null;
     Bus.unown_name (name_id);
@@ -276,6 +312,8 @@ int main (string[] args) {
     tailscale_suite.add (new TestCase ("sign-in", set_up, (fixture) => test_sign_in_goes_to_settings (), tear_down));
     tailscale_suite.add (new TestCase ("managed-and-disabled", set_up,
                                        (fixture) => test_managed_and_disabled (), tear_down));
+    tailscale_suite.add (new TestCase ("closed-and-in-place", set_up,
+                                       (fixture) => test_closed_and_in_place (), tear_down));
     TestSuite.get_root ().add_suite ((owned) tailscale_suite);
     var status = Test.run ();
     /* The private bus goes away with the test: that must not end it first */

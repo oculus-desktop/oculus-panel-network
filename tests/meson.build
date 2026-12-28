@@ -42,6 +42,7 @@ test('plugin', executable(
     'test-plugin',
     'PluginTest.vala',
     'FakeSystemBus.vala',
+    'Stall.vala',
     config_file,
     plugin_sources,
     gresource,

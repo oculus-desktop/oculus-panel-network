@@ -20,8 +20,6 @@ public class Network.Indicator : Wingpanel.Indicator {
     Network.Widgets.DisplayWidget? display_widget = null;
     Network.Widgets.PopoverWidget? popover_widget = null;
 
-    NetworkMonitor network_monitor;
-
     private RFKillManager rfkill;
     private SimpleAction airplane_action;
 
@@ -53,6 +51,8 @@ public class Network.Indicator : Wingpanel.Indicator {
         popover_widget.notify["state"].connect (on_state_changed);
         popover_widget.notify["secure"].connect (on_state_changed);
         popover_widget.notify["extra-info"].connect (on_state_changed);
+        popover_widget.notify["loaded"].connect (on_state_changed);
+        popover_widget.notify["loaded"].connect (watch_connectivity);
         popover_widget.settings_shown.connect (() => { close (); });
         popover_widget.tailscale.changed.connect (update_tailscale);
 
@@ -83,9 +83,7 @@ public class Network.Indicator : Wingpanel.Indicator {
 
         popover_widget.action_group.add_action (airplane_action);
 
-        update_tooltip ();
         on_state_changed ();
-        start_monitor ();
     }
 
     public override Gtk.Widget get_display_widget () {
@@ -109,30 +107,34 @@ public class Network.Indicator : Wingpanel.Indicator {
         assert (popover_widget != null);
         assert (display_widget != null);
 
+        /* Nothing is known until NetworkManager has been read */
+        if (!popover_widget.loaded) {
+            return;
+        }
+
         display_widget.update_state (popover_widget.state, popover_widget.secure, popover_widget.extra_info);
 
         update_tooltip ();
     }
 
-    private void start_monitor () {
-        network_monitor = NetworkMonitor.get_default ();
+    /* NetworkMonitor is not used: its first use asks NetworkManager for its properties and waits for them, and
+     * doing that on a thread still holds up whatever else needs one of GIO's default modules */
+    private void watch_connectivity () {
+        popover_widget.nm_client.notify["connectivity"].connect (connectivity_changed);
+        connectivity_changed ();
+    }
 
-        network_monitor.network_changed.connect ((availabe) => {
-            if (!is_in_session) {
-                return;
+    private void connectivity_changed () {
+        if (is_in_session && popover_widget.nm_client.connectivity == NM.ConnectivityState.PORTAL) {
+            try {
+                var appinfo = new DesktopAppInfo ("com.oculusdesktop.capnet-assist.desktop");
+                appinfo.launch (null, null);
+            } catch (Error e) {
+                warning (e.message);
             }
+        }
 
-            if (network_monitor.get_connectivity () == NetworkConnectivity.PORTAL) {
-                try {
-                    var appinfo = new DesktopAppInfo ("com.oculusdesktop.capnet-assist.desktop");
-                    appinfo.launch (null, null);
-                } catch (Error e) {
-                    warning (e.message);
-                }
-            }
-
-            update_tooltip ();
-        });
+        update_tooltip ();
     }
 
     public override void opened () {
