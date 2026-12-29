@@ -20,12 +20,12 @@ BuildRequires:  pkgconfig(gio-2.0)
 BuildRequires:  pkgconfig(glib-2.0)
 BuildRequires:  pkgconfig(gobject-2.0)
 BuildRequires:  pkgconfig(gobject-introspection-1.0)
-BuildRequires:  pkgconfig(granite-7)
+BuildRequires:  pkgconfig(granite-9)
 BuildRequires:  pkgconfig(gtk4)
 BuildRequires:  pkgconfig(libnm)
 BuildRequires:  pkgconfig(polkit-gobject-1)
 BuildRequires:  pkgconfig(libnma-gtk4)
-BuildRequires:  pkgconfig(wingpanel-9)
+BuildRequires:  pkgconfig(orbylispanel)
 BuildRequires:  pkgconfig(json-glib-1.0)
 BuildRequires:  dbus-daemon
 BuildRequires:  xorg-x11-server-Xvfb
@@ -56,7 +56,7 @@ xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- meson test -C %{_vpat
 
 %files -f com.oculusdesktop.panel.network.lang
 %license COPYING
-%{_libdir}/wingpanel-9/
+%{_libdir}/orbylispanel/
 %{_metainfodir}/com.oculusdesktop.panel.network.metainfo.xml
 %{_datadir}/polkit-1/actions/com.oculusdesktop.panel.network.policy
 

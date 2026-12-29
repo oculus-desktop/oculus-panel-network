@@ -71,7 +71,7 @@ public class Network.ModemInterface : Network.WidgetNMInterface {
             ellipsize = Pango.EllipsizeMode.MIDDLE,
             max_width_chars = 16
         };
-        label.add_css_class (Granite.STYLE_CLASS_SMALL_LABEL);
+        label.add_css_class ("small-label");
 
         hexpand = true;
         orientation = Gtk.Orientation.VERTICAL;

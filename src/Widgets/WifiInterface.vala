@@ -144,7 +144,7 @@ public class Network.WifiInterface : Network.WidgetNMInterface {
         wifi_list.set_placeholder (placeholder);
 
         wifi_item = new Granite.SwitchModelButton (display_title);
-        wifi_item.add_css_class (Granite.STYLE_CLASS_H4_LABEL);
+        wifi_item.add_css_class ("title-4");
 
         var scrolled_box = new Gtk.ScrolledWindow () {
             child = wifi_list,

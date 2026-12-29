@@ -21,7 +21,7 @@ add_project_arguments(
 
 add_project_arguments('-DG_LOG_DOMAIN="com.oculusdesktop.panel.network"', language:'c')
 
-wingpanel_dep = dependency('wingpanel-9')
+wingpanel_dep = dependency('orbylispanel')
 wingpanel_indicatorsdir = wingpanel_dep.get_variable('indicatorsdir', pkgconfig_define: ['libdir', libdir])
 
 config_data = configuration_data()
@@ -63,7 +63,7 @@ plugin_deps = [
         dependency('gio-2.0', version: '>=2.74'),
         dependency('glib-2.0'),
         dependency('gobject-2.0'),
-        dependency('granite-7'),
+        dependency('granite-9'),
         dependency('gtk4'),
         dependency('json-glib-1.0'),
         dependency('libnm', version: '>=1.24'),

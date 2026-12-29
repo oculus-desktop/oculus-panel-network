@@ -35,8 +35,8 @@ public class Network.Widgets.TailscaleSection : Gtk.Box {
             halign = START,
             xalign = 0
         };
-        status_label.add_css_class (Granite.STYLE_CLASS_SMALL_LABEL);
-        status_label.add_css_class (Granite.STYLE_CLASS_DIM_LABEL);
+        status_label.add_css_class ("small-label");
+        status_label.add_css_class ("dim-label");
 
         var labels = new Gtk.Box (VERTICAL, 0) {
             hexpand = true,

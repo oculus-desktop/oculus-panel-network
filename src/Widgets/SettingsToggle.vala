@@ -25,7 +25,7 @@ public class Network.SettingsToggle : Gtk.Box {
             max_width_chars = 13,
             mnemonic_widget = button
         };
-        label.add_css_class (Granite.STYLE_CLASS_SMALL_LABEL);
+        label.add_css_class ("small-label");
 
         halign = CENTER;
         orientation = VERTICAL;
